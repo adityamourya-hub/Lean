@@ -378,7 +378,8 @@ namespace QuantConnect.Algorithm.Framework.Portfolio
         {
             try
             {
-                var symbols = insights.Select(insight => insight.Symbol).ToHashSet();
+                // The columns of P must follow the same symbol order as the returns matrix
+                var symbols = insights.Select(insight => insight.Symbol).Distinct().ToList();
 
                 var tmpQ = insights.GroupBy(insight => insight.SourceModel)
                     .Select(values =>
@@ -399,20 +400,13 @@ namespace QuantConnect.Algorithm.Framework.Portfolio
                             var value = (int)insight.Direction * Math.Abs(insight.Magnitude.Value);
                             return value / q;
                         });
-                        // Add zero for other symbols that are listed but active insight
-                        foreach (var symbol in symbols)
-                        {
-                            if (!results.ContainsKey(symbol))
-                            {
-                                results.Add(symbol, 0d);
-                            }
-                        }
-                        return new { View = values.Key, Results = results };
+                        // Use zero for the symbols without an active insight in this view
+                        return new { View = values.Key, Results = symbols.Select(symbol => results.GetValueOrDefault(symbol)).ToArray() };
                     })
-                    .Where(r => !r.Results.Select(v => Math.Abs(v.Value)).Sum().IsNaNOrZero())
+                    .Where(r => !r.Results.Select(Math.Abs).Sum().IsNaNOrZero())
                     .ToDictionary(k => k.View, v => v.Results);
 
-                P = Matrix.Create(tmpP.Select(d => d.Value.Values.ToArray()).ToArray());
+                P = Matrix.Create(tmpP.Values.ToArray());
                 Q = tmpQ.Values.ToArray();
             }
             catch

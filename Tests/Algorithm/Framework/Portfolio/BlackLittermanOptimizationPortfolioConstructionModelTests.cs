@@ -234,6 +234,56 @@ namespace QuantConnect.Tests.Algorithm.Framework.Portfolio
         }
 
         [Test]
+        [TestCase(Language.CSharp)]
+        [TestCase(Language.Python)]
+        public void ViewsMatrixColumnsMatchSymbols(Language language)
+        {
+            SetPortfolioConstruction(language);
+
+            // The columns are the symbols in order of first appearance, as in the returns matrix: AUS, CAN
+            var insights = new List<Insight>
+            {
+                GetInsight("View 1", "AUS", 0.01),
+                // No insight for the first symbol
+                GetInsight("View 2", "CAN", 0.02),
+                // Insights in a different order than the columns
+                GetInsight("View 3", "CAN", -0.04),
+                GetInsight("View 3", "AUS", 0.01)
+            };
+            var expectedP = new[,] { { 1, 0 }, { 0, 1 }, { 0.25, -1 } };
+            var expectedQ = new[] { 0.01, 0.02, 0.04 };
+
+            if (language == Language.CSharp)
+            {
+                Assert.IsTrue(((BLOPCM)_algorithm.PortfolioConstruction).TestTryGetViews(insights, out var P, out var Q));
+
+                Assert.That(P, Is.EqualTo(expectedP).Within(1e-10));
+                Assert.That(Q, Is.EqualTo(expectedQ).Within(1e-10));
+
+                return;
+            }
+
+            using (Py.GIL())
+            {
+                var name = nameof(BLOPCM);
+                var instance = PyModule.FromString(name, GetPythonBLOPCM()).GetAttr(name).Invoke(((int)PortfolioBias.LongShort).ToPython());
+                var result = PyList.AsList(instance.InvokeMethod("get_views", insights.ToPython()));
+
+                Assert.AreEqual(expectedP.GetLength(0), result[0].Length());
+                Assert.AreEqual(expectedQ.Length, result[1].Length());
+                for (var i = 0; i < expectedP.GetLength(0); i++)
+                {
+                    Assert.AreEqual(expectedP.GetLength(1), result[0][i].Length());
+                    for (var j = 0; j < expectedP.GetLength(1); j++)
+                    {
+                        Assert.AreEqual(expectedP[i, j], result[0][i][j].As<double>(), 1e-10);
+                    }
+                    Assert.AreEqual(expectedQ[i], result[1][i][0].As<double>(), 1e-10);
+                }
+            }
+        }
+
+        [Test]
         [TestCase(Language.CSharp, 11, true)]
         [TestCase(Language.CSharp, -11, true)]
         [TestCase(Language.CSharp, 0.001d, true)]

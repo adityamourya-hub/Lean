@@ -230,7 +230,8 @@ class BlackLittermanOptimizationPortfolioConstructionModel(PortfolioConstruction
         try:
             P = {}
             Q = {}
-            symbols = set(insight.symbol for insight in insights)
+            # The columns of P must follow the same symbol order as the returns data frame
+            symbols = list(dict.fromkeys(insight.symbol for insight in insights))
 
             for model, group in groupby(insights, lambda x: x.source_model):
                 group = list(group)
@@ -250,14 +251,11 @@ class BlackLittermanOptimizationPortfolioConstructionModel(PortfolioConstruction
                 Q[model] = q
 
                 # generate the link matrix of views: P
-                P[model] = dict()
+                # Use zero for the symbols without an active insight in this view
+                P[model] = dict.fromkeys(symbols, 0)
                 for insight in group:
                     value = insight.direction * np.abs(insight.magnitude)
                     P[model][insight.symbol] = value / q
-                # Add zero for other symbols that are listed but active insight
-                for symbol in symbols:
-                    if symbol not in P[model]:
-                        P[model][symbol] = 0
 
             Q = np.array([[x] for x in Q.values()])
             if len(Q) > 0:
